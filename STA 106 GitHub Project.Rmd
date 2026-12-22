@@ -1,0 +1,926 @@
+---
+title: "STA 106 Project #2 Group #14"
+date: "March 3, 2026"
+output: pdf_document
+mainfont: Times New Roman
+header-includes:
+  - \usepackage{titling}
+  - \pretitle{\begin{center}\LARGE\bfseries}
+  - \posttitle{\par\vspace{1em}\end{center}}
+  - \renewcommand{\normalsize}{\fontsize{12.5}{14}\selectfont} 
+geometry: "left=2.5cm,right=2.5cm,top=2.5cm,bottom=2.5cm"
+---
+
+```{r setup, include=FALSE}
+#R Markdown Setup
+knitr::opts_chunk$set(echo = FALSE, comment = NA, message = FALSE)
+#Remove the scientifc notation
+options(scipen = 999, digits = 4) 
+# Load required packages
+library(car)
+library(ggplot2)
+library(MASS)
+library(EnvStats)
+```
+
+\centerline{\textbf{\large Instructor: Dr. Maxime Pouokam  (mpouokam@ucdavis.edu)}}
+\bigskip
+| Name | Email |
+|:------------------------------|:---------------------------|
+| Antunovic, Sasa | santunovic@ucdavis.edu |
+| Bjorgum, Keari | kabjorgum@ucdavis.edu |
+| Dai, Linxuan| dlxdai@ucdavis.edu |
+| Kvoriak, Charles | cmkvoriak@ucdavis.edu |
+| Zolhof Panisset, Mariana | mzolhofpanisset@ucdavis.edu |
+
+\bigskip
+
+```{r, out.width="65%", fig.align='center', echo=FALSE}
+# Cover image (place proj2.jpeg in the same folder as this Rmd)
+knitr::include_graphics("proj2.jpeg")
+```
+
+\pagebreak
+
+\centerline{\textbf{\LARGE Modeling Poison Survival}}
+
+```{r}
+#Load the data
+poisons = read.csv("poisons.csv")
+the.data = poisons
+the.data$poison = as.factor(the.data$poison)
+the.data$treat = as.factor(the.data$treat)
+```
+
+# I. Introduction
+
+Poison, and the study of its toxic properties, requires a comparative approach to measure how different substances impact survival. Understanding the performance of different treatments against specific poison types is crucial for maximizing survival rates, investigating how different chemicals interact, and identifying the most effective medical remedies to pursue.
+
+In this study, we are interested in exploring whether average survival times differ based on both the type of poison and the treatment type used on subjects. We have two explanatory variables, consisting of the Poison Type which we are denoting as Factor A, categorized into three levels (1, 2, and 3), and the Treatment Type which we are classifying as Factor B, categorized into four levels (A, B, C, and D). Our response variable of interest is the Survival Time, a continuous numerical measure.
+
+For all our inferences, we utilize a Two-Factor Analysis of Variance (TFA). We make this choice because it is the most appropriate method for analyzing a continuous numerical response (Survival Time) against two separate categorical explanatory variables (Poison and Treatment Type). This aligns with our primary goals of determining whether the effect of Treatment Type on the response changes depending on the Poison Type and vice versa, as well as if main effects of the factors exist on the response, Survival Time. TFA sets the basis for us to run numerous hypothesis tests and construct simultaneous confidence intervals, which we reveal later on in this project. For the purpose of all our analyses below, we adopt an overall significance level of $\alpha = 0.05$.
+
+# II. Summary of Data
+
+To begin our investigation, we provide the relevant numerical summaries of the Poison Data and also some visualization of the dataset through histograms, a boxplot, and an interaction plot.
+
+Table 1 below displays the mean, standard deviation, and sample size in that exact order (Mean, SD, Sample Size) of Survival Times by Poison and Treatment Type of the Poison Data, as well as the overall marginal values:
+
+```{r}
+find.means = function(the.data, fun.name = mean){
+  # a is Poison (3 levels), b is Treatment (4 levels)
+  a = length(unique(the.data[,3])) 
+  b = length(unique(the.data[,4])) 
+  
+  means.A = by(the.data[,2], the.data[,3], fun.name)
+  means.B = by(the.data[,2], the.data[,4], fun.name)
+  means.AB = by(the.data[,2], list(the.data[,3], the.data[,4]), fun.name)
+  
+  MAB = matrix(means.AB, nrow = a, ncol = b, byrow = FALSE)
+  
+  colnames(MAB) = names(means.B) # Treatment names for columns
+  rownames(MAB) = names(means.A) # Poison names for rows
+  
+  MA = as.numeric(means.A)
+  names(MA) = names(means.A)
+  MB = as.numeric(means.B)
+  names(MB) = names(means.B)
+  
+  results = list(A = MA, B = MB, AB = MAB)
+  return(results)
+}
+the.means = find.means(the.data, mean)
+the.sds   = find.means(the.data, sd)
+the.sizes = find.means(the.data, length)
+```
+
+\bigskip
+
+\begin{center}
+\textbf{\large Table 1. Summary Statistics of Survival Time by Poison and Treatment Type (Mean, SD, Sample Size)}
+\small
+\vspace{0.5em} 
+\renewcommand{\arraystretch}{1.5} 
+\begin{tabular*}{\textwidth}{@{\extracolsep{\fill}}l cccc c@{}}
+\hline
+& \multicolumn{4}{c}{\textbf{Treatment (B)}} & \\ 
+\cline{1-6}
+\textbf{Poison (A)} & \textbf{A} & \textbf{B} & \textbf{C} & \textbf{D} & \textbf{Row Total} \\
+\hline
+Poison 1 & (`r round(the.means$AB[1,1], 3)`, `r round(the.sds$AB[1,1], 3)`, `r the.sizes$AB[1,1]`) & (`r round(the.means$AB[1,2], 3)`, `r round(the.sds$AB[1,2], 3)`, `r the.sizes$AB[1,2]`) & (`r round(the.means$AB[1,3], 3)`, `r round(the.sds$AB[1,3], 3)`, `r the.sizes$AB[1,3]`) & (`r round(the.means$AB[1,4], 3)`, `r round(the.sds$AB[1,4], 3)`, `r the.sizes$AB[1,4]`) & (`r round(the.means$A[1], 3)`, `r round(the.sds$A[1], 3)`, `r the.sizes$A[1]`) \\
+Poison 2 & (`r round(the.means$AB[2,1], 3)`, `r round(the.sds$AB[2,1], 3)`, `r the.sizes$AB[2,1]`) & (`r round(the.means$AB[2,2], 3)`, `r round(the.sds$AB[2,2], 3)`, `r the.sizes$AB[2,2]`) & (`r round(the.means$AB[2,3], 3)`, `r round(the.sds$AB[2,3], 3)`, `r the.sizes$AB[2,3]`) & (`r round(the.means$AB[2,4], 3)`, `r round(the.sds$AB[2,4], 3)`, `r the.sizes$AB[2,4]`) & (`r round(the.means$A[2], 3)`, `r round(the.sds$A[2], 3)`, `r the.sizes$A[2]`) \\
+Poison 3 & (`r round(the.means$AB[3,1], 3)`, `r round(the.sds$AB[3,1], 3)`, `r the.sizes$AB[3,1]`) & (`r round(the.means$AB[3,2], 3)`, `r round(the.sds$AB[3,2], 3)`, `r the.sizes$AB[3,2]`) & (`r round(the.means$AB[3,3], 3)`, `r round(the.sds$AB[3,3], 3)`, `r the.sizes$AB[3,3]`) & (`r round(the.means$AB[3,4], 3)`, `r round(the.sds$AB[3,4], 3)`, `r the.sizes$AB[3,4]`) & (`r round(the.means$A[3], 3)`, `r round(the.sds$A[3], 3)`, `r the.sizes$A[3]`) \\
+\hline
+\textbf{Col Total} & (`r round(the.means$B[1], 3)`, `r round(the.sds$B[1], 3)`, `r the.sizes$B[1]`) & (`r round(the.means$B[2], 3)`, `r round(the.sds$B[2], 3)`, `r the.sizes$B[2]`) & (`r round(the.means$B[3], 3)`, `r round(the.sds$B[3], 3)`, `r the.sizes$B[3]`) & (`r round(the.means$B[4], 3)`, `r round(the.sds$B[4], 3)`, `r the.sizes$B[4]`) & (`r round(mean(the.data[,2]), 3)`, `r round(sd(the.data[,2]), 3)`, `r nrow(the.data)`) \\
+\hline
+\end{tabular*}
+\end{center}
+
+
+Table 1. on the previous page displays the relevant summary statistics of the Survival Times for Poison and Treatment Type. Notably, we have a balanced design since each cell contains 4 subjects ($n_{ij} = 4$ for all $i,j$). The relevant statistics are summarized in Table 1 in an orderly list. For example, in the cell Poison 1-Treatment A, (0.412, 0.069, 4) corresponds with (the mean, standard deviation, and number of subjects for that cell, respectively).This same logic applies to all other cells in our table for each combination of Poison and Treatment Type.
+
+The marginal mean Survival Times for each type of poison appear to be different regardless of the treatment given. For example, the mean Survival Time for subjects given Poison Type 1 (0.618) is more than 2 times the mean Survival Time of subjects given Poison Type 3 (0.276) regardless of Treatment Type. Similarly, subjects given Treatment B have a marginal mean Survival Time (0.677), twice that of subjects given Treatment A (0.314) regardless of Poison Type. Thus, we suspect that Poison Type and Treatment Type both have main effects on the overall average Survival Time of subjects.
+
+Moreover, we also observe that the mean Survival Time of Poison 2-Treatment D (0.667) is greater than Poison 1-Treatment D (0.61), but the mean Survival Time of Poison 2-Treatment C (0.375) is less than Poison 1-Treatment C (0.568). This highlights possible interactions between Poison Type and Treatment Type, but this observation is solely based on visual assessment and requires formal testing later in our project (Diagnostics).
+
+Notably, the variance for the cell Poison 2-Treatment B ($\approx 0.1131$) is over 600 times greater than that of Poison 3-Treatment C ($\approx 0.0002$). We utilize our estimates of the standard deviations in Table 1 to manually obtain these variance values. This substantial difference, also evidenced by a 26 times difference in the cells' respective standard deviations ($0.3363$ vs. $0.0129$), strongly suggests to us that the constant variance assumption for ANOVA may be violated.
+
+Next, we produce histograms displaying the distribution of Survival Times for each Poison and Treatment Type groups. Because the sample size in each Poison Type-Treatment Type group is limited (only 4 in each group), we cannot draw visually informative conclusions about the distribution of Survival Times with individual histograms for each of the 12 cells. Thus, we model the data with histograms with respect to each factor, combining all corresponding observations for a visually richer understanding of the data. The distributions of Poison Type (Factor A) are denoted in color by Treatment Type (Figure 1). We also construct histograms pertaining to Treatment Type, denoted in color by the corresponding Poison Type (Figure 2). Our results for both cases are implemented in R and are displayed in Figure 1 & 2 on the next page.
+
+\pagebreak
+\begin{center}
+\textbf{\large Figure 1. Histograms of Survival Times by Poison Type}
+
+\vspace*{-1.3em}
+\renewcommand{\arraystretch}{1.5} 
+\setlength{\tabcolsep}{0pt}
+\normalsize 
+\end{center}
+
+```{r, fig.width=6, fig.height=3.4, fig.align='center'}
+plot_data <- the.data
+plot_data$poison <- factor(plot_data$poison, labels = c("Poison I", "Poison II", "Poison III"))
+plot_data$treat <- factor(plot_data$treat) 
+
+ggplot(plot_data, aes(x = time, fill = treat)) + 
+  geom_histogram(binwidth = 0.1, color = "black", alpha = 0.9, position = "stack") + 
+  facet_wrap(~ poison, nrow = 1) +
+  scale_fill_brewer(palette = "Pastel1") + 
+  labs(x = "Survival Time",
+       y = "Frequency",
+       fill = "Treatment") + 
+  theme_classic(base_size = 12) +
+  guides(fill = guide_legend(
+    keywidth  = 1,   # width of the square
+    keyheight = 1    # height of the square
+  )) +
+  theme(
+    strip.background = element_rect(fill = "white", color = "black"),
+    strip.text = element_text(face = "bold"),
+    legend.position = "right",
+    legend.direction = "vertical",
+    legend.title = element_text(size = 11), 
+    legend.text  = element_text(size = 8),
+    panel.border = element_rect(colour = "black", fill = NA, linewidth = 1)
+  )
+```
+\begin{center}
+\textbf{\large Figure 2. Histograms of Survival Times by Treatment Type}
+\vspace*{-1.2em}
+\end{center}
+
+
+```{r, fig.width=6, fig.height=4, fig.align='center'}
+plot_data_treat <- the.data
+
+ggplot(plot_data_treat, aes(x = time, fill = poison)) + 
+  geom_histogram(binwidth = 0.1, color = "black", alpha = 0.9, position = "stack") +
+  facet_wrap(~ treat, ncol = 2, scales = "fixed", axes = "all") + 
+  scale_fill_manual(values = c("lightsalmon", "lightyellow", "lightgreen")) +
+  labs(x = "Survival Time",
+       y = "Frequency",
+       fill = "Poison") +
+  guides(fill = guide_legend(
+    keywidth  = 1,   # width of the square
+    keyheight = 1    # height of the square
+  )) +
+  theme_classic(base_size = 14) +
+  theme(
+    strip.background = element_rect(fill = "white", color = "black"),
+    strip.text = element_text(face = "bold"),
+    legend.position = "right",
+    legend.title = element_text(size = 10.5), 
+    legend.text  = element_text(size = 8.5),
+    panel.border = element_rect(colour = "black", fill = NA, linewidth = 1)
+  )
+```
+According to Figure 1. above, we observe that the mean and variation in Survival Times for Poison Type 3 is much smaller than that of Poison Types 1 and 2 as we can see from the large amount of clusters of data points on the left side of the distribution, indicating more lower values. All distributions appear to be skewed right. We also note that it seems for Treatment Type A & C, regardless of Poison Type, Survival Times cluster in the $0.25$ to $0.5$ interval, which may suggest a possible main effect of those Treatment Types. Furthermore, the distributions for Poison Type 1 & 2 have a more extensive coverage of Survival Time values than that of Poison 3, suggesting unequal spreads. Based on these observations from Figure 1, we suspect that the constant variance assumption is not met for the data.
+
+Similarly, according to Figure 2, we observe that a couple of the distributions of Survival Times regardless of Poison Type also appear to moderately have a right skewed distribution, as is most evident in Treatment Types A & C, and somewhat D. We see a more uniform distribution for Treatment B, though this is a visual judgement. Thus, we suspect that our ANOVA normality assumptions may not be met by our data. Additionally, the spread in Survival Time for Treatment B appears to be the largest of the Treatment Types and Treatment A the smallest, further indicating that our equal variance assumptions may not be met.
+
+Moreover, for a further visual assessment of the distributions of Survival Times by Treatment Type denoted by Poison Types via color, we generate a box plot of Survival Times implemented in R, featured in Figure 3:
+\begin{center}
+\textbf{\large Figure 3. Box Plot of Survival Time by Poison and Treatment Type}
+\vspace*{-0.8em}
+\renewcommand{\arraystretch}{1.5} 
+\setlength{\tabcolsep}{0pt}
+\normalsize 
+
+\end{center}
+```{r, fig.width=13, fig.height=6.9, dpi=300}
+
+ggplot(poisons, aes(x = treat, y = time, fill = factor(poison))) +
+  stat_boxplot(
+    geom = "errorbar", 
+    width = 0.2,                  
+    position = position_dodge(0.75)
+  ) +
+  geom_boxplot(
+    width = 0.6,
+    alpha = 1,
+    color = "grey25",
+    size = 0.6,
+    position = position_dodge(width = 0.75),
+    outlier.shape = 8,       
+    outlier.size = 4,       
+    outlier.colour = "black" 
+    
+  ) +
+  scale_fill_manual(values = c("lightsalmon", "lightyellow", "lightgreen")) +
+  labs(
+    title = "",
+    x = "Treatment Type",
+    y = "Survival Time",
+    fill = "Poison Type"
+  ) +
+  theme_classic(base_size = 16) +
+  theme(
+    plot.title = element_text(size = 20, face = "bold", hjust = 0.5),
+    axis.title = element_text(size = 18, face = "bold"),
+    axis.text = element_text(size = 15),
+    legend.title = element_text(size = 18, face = "bold"),
+    legend.text  = element_text(size = 16),
+    legend.key.size = unit(1.5, "cm"),
+    axis.line = element_blank(),  
+    panel.border = element_rect(colour = "grey25", fill = NA, linewidth = 0.8)
+  )
+  
+```
+
+According to Figure 3. above, we observe that subjects given Poison 3 have the lowest Survival Time compared to the other Poison Type counterparts, regardless of the Treatment Type given. Subjects given Treatment A or Treatment C show a visual descending order of Survival Time distribution: Poison 1 > Poison 2 > Poison 3 in both cases. In contrast, for Treatments B and D, the survival times for Poison 1 and Poison 2 are notably similar, though it does seem that based on visual assessment, Poison 3 remains significantly more toxic in both cases.
+
+Additionally, the box plot identifies a possible outlier in the Poison 1-Treatment A group, where that subject has a lower Survival Time relative to other subjects in that particular group (as is shown in our boxplot by the star). Moreover, there seems to be a moderate right skew for Poison type 1 & 2 for Treatment group B and for Poison Type 1 for group C as well as Poison Type 2 for group D. This may indicate a possible normality violation, just based on visual glance. Furthermore, the variances between cells do not appear constant, as is indicated by the differing interquartile ranges and wildly unequal spread of the data; this builds our suspicions of a possible constant variance violation. All these observations we make here are based on mere visual inspection and are complemented with formal Diagnostics tests.
+
+To wrap up our Summary of Data section, in order to better observe the possible main effects and interactions between Poison and Treatment Type on Survival Time, we analyze the following interaction plot:
+
+\begin{center}
+\textbf{\large Figure 4. Interaction Plot of Survival Time by Poison and Treatment Type}
+\vspace*{-5em}
+\renewcommand{\arraystretch}{1.5} 
+\setlength{\tabcolsep}{0pt}
+\normalsize 
+\end{center}
+
+```{r, echo=FALSE}
+interaction.plot(x.factor = the.data$treat, 
+                 trace.factor = the.data$poison, 
+                 response = the.data$time, 
+                 fun = mean, 
+                 ylab = "Survival Time",
+                 xlab = "Treatment Type",
+                 col = c("salmon", "black", "steelblue"),
+                 lty = 1, 
+                 lwd = 2, 
+                 legend = FALSE) 
+# we want the leegend to be inside, so we remove this
+
+
+legend("topright", title = "Poison Type", legend = c("1", "2", "3"), 
+       col = c("salmon", "black", "steelblue"), lty = 1, lwd = 2, 
+       cex = 0.56, bty = "o", bg = "white", inset = 0.0001,0.0001)
+```
+According to Figure 4. above, the difference between the mean Survival Time of Poison 2-Treatment B and Poison 3-Treatment B appears much larger than the difference between the mean survival time of Poison 2-Treatment C and Poison 3-Treatment C. Based on these differences featured in the interaction plot, we suspect that there might be interaction effects between Poison Type and Treatment Type, though this is fully based on our visual judgement. Furthermore, we notice that Poison 1 seems to have higher Survival Times regardless of Treatment Type, except where we see that cross in Poison Types 1 & 2 for Treatment D (again, suggesting a possible interaction). Additionally, regardless of Poison Type it seems that Treatment B has the higher average Survival Time, though this is more prominent for Poison Types 1 & 2 and becomes a bit ambiguous for Poison Type 3. Overall, these findings also suggest possible main effects of both Poison and Treatment Type, all of which are formally tested in the Diagnostics Section right below.
+
+
+# III. Diagnostics 
+
+In the Diagnostics section below, we follow four key steps. First, we calculate $R^2$ values to assess model importance and we complement such findings by fitting the full interaction model to determine the significance of interactions and main effects (via F-tests), guiding the final model selection. Second, we evaluate ANOVA assumptions, checking residual normality and homoscedasticity via the Shapiro-Wilk and Brown-Forsythe tests. Third, we identify potential outliers and examine their influence. Finally, if assumptions are violated, we consider data transformations and/or outlier removal and assess whether these adjustments improve model validity.
+
+# III (1.1). Diagnostics- Model Selection- Partial R Squared 
+
+Before conducting formal hypothesis tests, we calculate the partial $R^2$ values for our effects of interest. This approach allows us to quantify the practical importance of the interaction and main effects prior to assessing their statistical significance. While partial $R^2$ is not a substitute for formal inference, it serves as a valuable descriptive complement. This provides a clear measure of the proportion of reduction in error achieved by adding each effect of interest to our model.
+
+We implement R to compute these measures and Table 2. right below displays the relevant $R^2$ values:
+\bigskip
+\centerline{\textbf{Table 2. Partial $R^2$ Values for Interaction and Main Effects}}
+\begin{tabular*}{\textwidth}{@{\extracolsep{\fill}}llc@{}}
+\hline
+\textbf{Effect Tested} & \textbf{Model Comparison ($R^2_{Full | Reduced}$)} & \textbf{Partial $R^2$} \\
+\hline
+Interaction ($A \times B$) & $R^2(\text{AB} \mid \text{A + B})$ & 0.238 \\
+Poison (Factor A) & $R^2(\text{A + B} \mid \text{B})$ & 0.496 \\
+Treatment (Factor B) & $R^2(\text{A + B} \mid \text{A})$ & 0.467 \\
+\hline
+\end{tabular*}
+
+According to Table 2. above, the proportion of reduction in error when adding interaction effects between Poison Type and Treatment Type to a model with Poison and Treatment Type main effects is approximately $0.238$. This suggests that adding interaction effects to the additive model reduces only a relatively small portion of the unexplained variation, potentially indicating that it does not play a substantially important role in the model. Furthermore, we also observe that the proportion of reduction in error when adding information on Poison Type to a model with information on Treatment Type is approximately 0.496; additionally, when adding information on Treatment Type to a model with information on Poison Type, we see a proportion of reduction in error of approximately 0.467. Both of these values suggest a moderate degree of importance of both main effects, as both hover near a halfway threshold of error reduction. However, these measures are purely descriptive; they serve only to quantify the reduction in unexplained variation but do not provide a basis for formal statistical inference. Therefore, we now transition to hypothesis testing to complement these findings concretely, and formally determine if these observed contributions are statistically significant.
+
+```{r include = FALSE}
+AB = lm(time ~ poison*treat,the.data)
+A.B = lm(time ~ poison + treat,the.data)
+A = lm(time ~ poison,the.data)
+B = lm(time ~ treat,the.data)
+N = lm(time ~ 1, the.data)
+all.models = list(AB,A.B,A,B,N)
+SSE = t(as.matrix(sapply(all.models,function(M) sum(M$residuals^2))))
+colnames(SSE) = c("AB","(A+B)","A","B","Empty/Null")
+rownames(SSE) = "SSE"
+SSE
+```
+```{r include = FALSE}
+Partial.R2 = function(A.B,AB){
+SSE1 = sum(A.B$residuals^2)
+SSE2 = sum(AB$residuals^2)
+PR2 = (SSE1 - SSE2)/SSE1
+return(PR2)
+}
+Partial.R2(A.B,AB)
+
+Partial.R2 = function(A,A.B){
+SSE1 = sum(A$residuals^2)
+SSE2 = sum(A.B$residuals^2)
+PR2 = (SSE1 - SSE2)/SSE1
+return(PR2)
+}
+Partial.R2(A,A.B)
+
+Partial.R2 = function(B,A.B){
+SSE1 = sum(B$residuals^2)
+SSE2 = sum(A.B$residuals^2)
+PR2 = (SSE1 - SSE2)/SSE1
+return(PR2)
+}
+Partial.R2(B,A.B)
+```
+
+# III (1.2). Diagnostics- Model Selection- Interaction Effects Testing
+
+We continue our Diagnostics Section by introducing the initial model we are fitting to our sample data: the full model. Here, it is the interaction effects model, which is denoted as follows: 
+
+$$
+Y_{ijk} = \mu_{\cdot\cdot} + \gamma_i + \delta_j + (\gamma\delta)_{ij} + \epsilon_{ijk}
+$$
+\bigskip
+
+whereby $Y_{ijk}$ is the ${k}$-th observation simultaneously in the ${i}$-th and ${j}$- th groups of interest (Poison Type and Treatment Type respectively), while ${\mu_{\cdot\cdot}}$ represents the true grand population average Survival Time regardless of Poison and Treatment Type, and finally,$\epsilon_{ijk}$ depicts the true error for the ${k}$-th observation in the ${i}$-th and ${j}$-th groups of interest.
+
+Moreover, the initial full model with interactions consists of the following constraints: 
+
+$$
+\sum\nolimits_{i}^{} \gamma_i = 0, \quad i \in \{1,2,3\} \\$$
+
+$$\sum\nolimits_{j}^{} \delta_j = 0, \quad j \in \{1,2,3,4\} \quad \text{ whereby} \quad j\in\{1=A,...,4 =D\}$$
+$$ \sum_{i=1}^{3} (\gamma\delta)_{ij} = 0=
+\sum_{j=1}^{4} (\gamma\delta)_{ij} $$
+To contextualize the above constraints of the full model we are fitting, $\gamma_i$ represents the Factor A effects, which in our study correspond to the main effects of Poison Type, averaged over all levels of Treatment Type, relative to the grand mean. Similarly, $\delta_j$ represents the Factor B effects, corresponding to the main effects of Treatment Type, averaged over all levels of Poison Type, also relative to the grand mean. Finally, $(\gamma\delta)_{ij}$ represents the interaction effect between Poison Type and Treatment Type, capturing how the effect of one factor depends on the level of the other (and vice versa) beyond what is explained by the main effects.
+
+Additionally, we proceed all our fitting processes under ANOVA assumptions, the first of which asserts that all $Y_{ijk}$ subjects- as introduced above- are randomly sampled so independence of particular observations from each other can be established. Furthermore, we rely on the assumption that all group levels for both Factors A and B, which correspond to Poison Type and Treatment Type for this project respectively, are independent from each other.
+
+The last ANOVA assumption relies on the condition that the true error terms of each $Y_{ijk}$ observation follow a normal distribution as follows:
+$$\epsilon_{ijk} \sim N(0, \sigma_{\epsilon}^{2})$$
+This assumption implies that population errors are normally distributed with mean zero and constant variance for all observations across all cells. These assumptions collectively enable us to make reliable inferences about our population of interest by utilizing our sample data.
+
+Furthermore, to test whether our initial model fit- namely- the interaction effects model, is a statistically better fit for our data, we formulate our null and alternative hypotheses as follows: 
+
+$$
+H_0: (\gamma\delta)_{ij} = 0 \quad \forall \quad i,j  \quad vs.
+$$
+
+$$
+H_A: \text{At least one } (\gamma\delta)_{ij} \neq 0 \text{ for some } i,j
+$$
+
+Moreover, the model is implemented in R, and the ANOVA results we obtain are displayed in Table 3. right below:
+\bigskip
+\centerline{\textbf{Table 3. ANOVA Table}}
+
+```{r, align="center"}
+fit.anova.inter <- aov(time ~ poison * treat,
+data = the.data)
+anova.lm.inter <- anova(lm(time ~ poison * treat,
+data = the.data)) # fitting this one simply because I can generate a nice table
+knitr::kable(anova.lm.inter, digits=4)
+```
+
+The ANOVA summary statistics for the full interaction model are provided in Table 3. right above. These results form the basis from which we will draw conclusions about which factors and their interactions significantly effect Survival Time. The interaction effects formal hypothesis test produces an $F_s$ of 1.9, computed in R.
+
+The corresponding p-value for $F_s$ is 0.11. If in reality there is no interaction effects between Poison and Treatment Type on average Survival Time, the probability of observing our test statistic/sample results or more extreme is approximately  0.11.
+
+Since the p-value of 0.11 is greater than the significance level of $\alpha = 0.05$, we fail to reject the null hypothesis. Therefore, we conclude that the model with no interaction effects between Poison and Treatment Type is statistically equivalent to the model with interaction effects between Poison and Treatment Type. 
+
+# III (1.3). Diagnostics- Model Selection- Factor A Effects Testing
+
+We now proceed with fitting the no interaction effects model for further testing of main effects, starting with Factor A. The model is denoted on the next page immediately.
+
+$$
+Y_{ijk} = \mu_{\cdot\cdot} + \gamma_i + \delta_j  + \epsilon_{ijk}
+$$
+
+\bigskip
+\centerline{\textbf{Table 3b. ANOVA Table for Additive Model}}
+
+```{r}
+add.model <- lm(time ~ poison + treat, data = the.data)
+add.anova <- anova(add.model)
+knitr::kable(add.anova, digits = 4)
+```
+
+The reduced (additive) model operates under the same constraints as the full model, but excludes the interaction term, as we find it to not be significant. The same ANOVA assumptions still apply. We now test for the main effect of Poison (Factor A) to determine whether average Survival Time differs across Poison Types (1, 2, 3), averaged over all levels of Treatment Type (A, B, C, D). The null and alternative hypotheses are formulated as follows:
+
+$$
+H_0: \gamma_i = 0 \text{  for }i \in \{1,2,3\} \quad vs.
+$$
+$$
+H_A: \text{At least one } \gamma_i \neq 0 \text{ for } i \in \{1,2,3\}
+$$
+
+We again refer to the ANOVA summary statistics, now for the additive model in Table 3b. We observe an $F_s$ of approximately `r round(add.anova["poison", "F value"], 1)` for Poison Type (Factor A) main effects, under the reduced model. If in reality there is no Poison Type (Factor A) effects on average Survival Time regardless of Treatment Type, the probability of observing our test statistic/sample results or more extreme is approximately `r formatC(add.anova["poison", "Pr(>F)"], format = "e", digits = 2)`.
+
+Since the p-value of ~ 0 is less than the significance level of $\alpha = 0.05$, we reject the null hypothesis. Therefore, we conclude that Poison Type (Factor A) effects on average Survival Time regardless of Treatment Type exist. 
+
+# III (1.4). Diagnostics- Model Selection- Factor B Effects Testing
+
+Therefore, since we conclude Factor A effects are significant in our reduced model, we now further proceed with testing for significance of Treatment Type (Factor B) effects right below:
+
+$$
+H_0: \delta_j = 0, \text{  for  }j \in \{1,...,4\} \quad \text{whereby}\quad \{ j = 1:\text{A},\,..., j = 4:\text{D}\}
+$$
+
+$$
+H_A: \text{At least one } \delta_j \neq 0 \text{ for } j \in \{1,...,4\}
+$$
+
+Lastly, we refer one more time to the ANOVA summary statistics, now for the additive model in Table 3b. We observe an $F_s$ of approximately `r round(add.anova["treat", "F value"], 1)` for Treatment Type (Factor B) main effects, under the reduced model. If in reality there is no Treatment Type (Factor B) effects on average Survival Time regardless of Treatment Type, the probability of observing our test statistic/sample results or more extreme is approximately `r formatC(add.anova["treat", "Pr(>F)"], format = "e", digits = 2)`.
+
+Since the p-value of ~ 0 is less than the significance level of $\alpha = 0.05$, we reject the null hypothesis. Therefore, we conclude that Treatment Type (Factor B) effects on average Survival Time regardless of Poison Type exist. 
+
+Therefore, since we conclude Factor A and Factor B effects are significant in our reduced model, we now introduce our final model, which we will utilize for formal testing of assumptions; it is denoted below:
+
+$$
+Y_{ijk} = \mu_{\cdot\cdot} + \gamma_i + \delta_j  + \epsilon_{ijk}
+$$
+
+# III (2.1). Diagnostics- Assumptions - Assessing Normality
+
+Upon selecting the final model selection of the original sample data as the reduced model with Factor A and Factor B effects, we proceed with testing if the assumption of normally-distributed residuals holds true in our dataset. We implement the Shapiro-Wilk test in R in order to quantitatively assess if the residuals are truly normally distributed, a formal method of assessing this normality assumption of ANOVA.
+
+```{r include = FALSE}
+# III (2.1). Normality
+# QQ-Plot
+# residuals of 'final' model
+A.B = lm(time ~ poison + treat, the.data)
+new.model = list(A.B)
+SSE = t(as.matrix(sapply(new.model,function(M) sum(M$residuals^2))))
+colnames(SSE) = c("(A+B)")
+rownames(SSE) = "SSE"
+
+qqnorm(A.B$residuals, col="#377EB8", cex  = 1.3, cex.main=1.6, cex.lab=1.5)
+qqline(A.B$residuals)
+grid(col = "gray80", lty = "dotted", lwd = 0.8)
+
+```
+
+
+```{r include = FALSE}
+#SW Test
+ei.new = A.B$residuals
+the.SWtest = shapiro.test(ei.new)
+the.SWtest_og = the.SWtest$p.value
+the.SWtest
+```
+
+Moreover, to conduct the formal test for the Shapiro-Wilk test for normality of errors, the null and alternate hypotheses are formulated as follows:
+
+$$H_0: \text{The residuals are normally distributed} \quad{vs.}$$
+$$H_A: \text{The residuals are not normally distributed}$$
+By using R, we now obtain the p-value for Shapiro-Wilk Test and display it in Table 4. below:
+
+\centerline{\textbf{Table 4. Shapiro-Wilk Test P-Value}}
+
+| P-Value |
+|:--:|
+| `r formatC(the.SWtest_og, format = "e", digits = 4)` |
+
+If in reality the errors are normally distributed, the probability that we observe our test statistic/distribution or more extreme is approximately `r formatC(the.SWtest_og, format = "e", digits = 4)`. Since the obtained p-value of `r formatC(the.SWtest_og, format = "e", digits = 4)` is less than our significance level $\alpha$ of 0.05, we reject the null hypothesis. We therefore conclude that there is sufficient statistical evidence to suggest that the errors of the reduced model are not normally distributed. Since the residuals are estimates of the true error terms, and the Shapiro–Wilk test indicates they are not normally distributed, we conclude that the normality assumption for the ANOVA model is violated.
+
+We also briefly consider a visual representation of the normality of the residuals via a Q-Q plot, which we don't include to preserve space for our analytical findings, but it displays a very definitive right-skew, which as our formal findings above confirm, indicates a violation of the ANOVA normality assumption.
+
+
+# III. (2.2). Diagnostics- Assumptions - Assessing Homescedasticity
+
+Additionally, we conduct the Brown–Forsythe test in order to formally assess if the error variances are equal across all cells consisting of Poison and Treatment Type.
+
+Thus, the null and alternative hypotheses for the Brown–Forsythe test is formulated as follows:
+
+$$H_0: \sigma^2_{ij} = \sigma^2_{i'j'} \ \text{for all } i,i'\in\{1,2,3\},\ j,j'\in\{1,...,4\} $$
+$$ \text{whereby } j,j' \in\{A,..., D\} \quad vs.$$
+
+$$ H_A: \sigma^2_{ij} \neq \sigma^2_{i'j'} \ \text{for some } i,i',j,j'$$
+```{r, include=FALSE}
+#BF Test
+the.BFtest = leveneTest(time ~ poison*treat, data = the.data, center = median)
+# use "interaction" model because of
+#nature of Brown test testing for equal variance, does 
+#not mean we proceed with interactions model
+the.BFtest_og = the.BFtest[[3]][1]
+the.BFtest
+```
+
+By implementing R, we obtain the following p-value for the Brown–Forsythe Test on the Original Dataset in Table 5:
+\bigskip
+
+\centerline{\textbf{Table 5. Brown–Forsythe Test P-Value}}
+
+| P-Value |
+|:--:|
+| `r formatC(the.BFtest_og, format = "e", digits = 4)` |
+\bigskip
+
+If in reality the variances among the cells are equal, the probability that we observe our test statistic or more extreme is mathematically approximately `r formatC(the.BFtest_og, format = "e", digits = 4)`. Since the obtained p-value of `r formatC(the.BFtest_og, format = "e", digits = 4)` is less than our significance level $\alpha$ of 0.05, we reject our null hypothesis. We conclude that there is sufficient statistical evidence to suggest that the variances of the errors are not equal across cells, formally indicating that the ANOVA assumption for constant variance is violated.
+
+Additionally, we also briefly consider a visual representation of the variance of the residuals by cell via a Residuals vs. Group Means plot, which we don't include to preserve space for our analytical findings. However, it displays a funneling out shape, indicating unequal in variance throughout the group means, which complements our formal findings above of the violation of the ANOVA constant variance assumption.
+
+```{r include = FALSE}
+# III (2.2). Constant Variance
+# Residuals vs. group means
+# use interaction, because cell means
+the.data$cell <- interaction(the.data$poison, the.data$treat, sep = "_", drop = TRUE)
+
+# Shapes
+cell_shapes <- c(
+  "1_A" = 1, "1_B" = 1, "1_C" = 1, "1_D" = 1,
+  "2_A" = 2, "2_B" = 2, "2_C" = 2, "2_D" = 2,
+  "3_A" = 5, "3_B" = 5, "3_C" = 5, "3_D" = 5
+)
+
+# Colors
+cell_colors <- c(
+  "1_A" = "#E41A1C", "1_B" = "#377EB8",
+  "1_C" = "#FF7F00", "1_D" = "#4DAF4A",
+  "2_A" = "#E41A1C", "2_B" = "#377EB8",
+  "2_C" = "#FF7F00", "2_D" = "#4DAF4A",
+  "3_A" = "#E41A1C", "3_B" = "#377EB8",
+  "3_C" = "#FF7F00", "3_D" = "#4DAF4A"
+)
+
+plot(A.B$fitted.values,
+     A.B$residuals,
+     col = cell_colors[as.character(the.data$cell)],
+     pch = cell_shapes[as.character(the.data$cell)],
+     cex = 1.2,
+     main = "Residuals vs. Treatment Level (Poison, Treatment) Means",
+     xlab = "Treatment Level (Poison, Treatment) Means",
+     ylab = "Residuals")
+
+abline(h = 0, col = "purple", lty = 2)
+
+legend("topright",
+       legend = levels(the.data$cell),
+       col = cell_colors[levels(the.data$cell)],
+       pch = cell_shapes[levels(the.data$cell)],
+       cex = 0.8,
+       title = "(Poison_Treatment):")
+```
+
+
+# III (3). Diagnostics-  Outlier Detection 
+
+```{r include = FALSE}
+# outlier detection
+# utilizing the reduced model with factor a and b effects
+model.fit <- lm(time ~ poison + treat, data = the.data)
+rij = rstudent(model.fit)
+nt = nrow(the.data)
+alpha = 0.05
+t.cutoff= qt(1-alpha/(2*nt), model.fit$df.residual)
+t.cutoff
+CO.rij = which(abs(rij) > t.cutoff)
+CO.rij
+outliers = CO.rij
+neww.data = the.data[-outliers,]
+new.modell = lm(time ~ poison + treat, data=neww.data)
+```
+
+In order to evaluate if there are any observations in the reduced model which fulfill statistical definitions of an outlier, we consider semi studentized/standardized residuals as our method for checking. We define outliers to be any data points with a semi-studentized residual greater than the cutoff, $t_{1-\alpha/(2*n_t)}$, where $\alpha = 0.05$.
+
+By using R for computation, the cutoff, $t_{1-\alpha/(2*n_t)}$, turns out to be `r t.cutoff`. By comparing all the observations with the cutoff, we detect the following outlier, key information about it is displayed in Table 6. on the next page.
+
+\bigskip
+\centerline{\textbf{Table 6. Outliers Detected}}
+
+| Observation | Poison Type | Treatmt. Type | Survival Time | Standardized Residual |
+|-------------|-------------|----------------|---------------|-----------------------|
+| `r CO.rij[1]` | `r the.data$poison[CO.rij[1]]` | `r the.data$treat[CO.rij[1]]` | `r the.data$time[CO.rij[1]]` | `r round(rij[CO.rij[1]], 4)` |
+
+
+We find one observation to be an outlier as depicted in Table 6 above, under the semi-studentized/standardized residual approach. Row 20 seems to have an outlier with the respective Survival Time value of 1.24 The observation's semi-studentized/standardized residual value of `r round(rij[CO.rij[1]], 4)` is greater than our cutoff of `r t.cutoff`. This particular observation is `r round(rij[CO.rij[1]], 4)` standard deviations higher than the mean error. Because of this, we formally investigate possible remedies below pertaining to what can be done about such abnormalities in our data which may potentially interfere with the fulfillment of ANOVA assumptions.
+
+# III Diagnostics (4): Assumption Remedies
+
+Since our sample data does not meet the ANOVA assumptions of constant variance and normality of errors, in this section, we attempt a few remedial procedures to fix this issue, namely, transformation of the response via the Shapiro-Wilk Optimization method, removing the outlier identified in Diagnostics (3), and a combination of both. We choose the Shapiro-Wilk Optimization method as our approach to transforming our data because we find it to be of more relevance than the other two available methods (Box-Cox LL, PPCC) since it pertains to one of our formal tests we are interested in correcting. We consequently run Shapiro-Wilk and Brown-Forsythe tests for normality and constant variance respectively on the appropriate data and compare values in Table 7. presented below:
+
+```{r include = FALSE}
+library(MASS)
+library(EnvStats)
+fit.anova.add <- lm(time ~ poison + treat, data = the.data)
+L2<- boxcox(fit.anova.add ,objective.name = "Shapiro-Wilk",optimize = TRUE)$lambda
+YT = (the.data$time^L2 - 1) / L2
+t.data = data.frame(YT = YT, 
+                    poison = factor(the.data$poison), 
+                    treat = factor(the.data$treat))
+# ensuring R views these as factors
+
+# Fit the reduced/additive model on the transformed data
+t.model <- aov(YT ~ poison + treat, data = t.data)
+summary(t.model)
+
+#SW Test Transformed ONLY
+ei.new.t = t.model$residuals
+the.SWtest = shapiro.test(ei.new.t)
+the.SWtest_trans = the.SWtest$p.value
+the.SWtest
+
+#BF Test Transformed ONLY
+the.BFtest = leveneTest(YT ~ poison*treat, data = t.data, center = median)
+# use "interaction" model because of nature of Brown test testing for
+#equal variance accross cells, does not mean we proceed with 
+#interactions model
+the.BFtest_trans = the.BFtest[[3]][1]
+the.BFtest
+```
+
+```{r include = FALSE}
+# Transformed AND Outliers removed
+fit.anova.addi <- lm(time ~ poison + treat, data = neww.data)
+
+L3<- boxcox(fit.anova.addi ,objective.name = "Shapiro-Wilk",optimize = TRUE)$lambda
+YTO = (neww.data$time^L3 - 1) / L3
+t.dataa = data.frame(YTO = YTO, poison = factor(neww.data$poison), treat = factor(neww.data$treat))
+# Fit the reduced/additive model on the transformed and outlier removed data
+tO.model <- aov(YTO ~ poison + treat, data = t.dataa)
+summary(tO.model)
+
+#SW Test Transformed and outlier
+ei.new.to = tO.model$residuals
+the.SWtest = shapiro.test(ei.new.to)
+the.SWtest_final = the.SWtest$p.value
+the.SWtest
+
+#BF Test Transformed and outlier
+the.BFtest = leveneTest(YTO ~ poison*treat, data = t.dataa, center = median)
+# use "interaction" model because of nature of Brown test
+#testing for equal variance, does not mean we proceed 
+#with interactions model
+the.BFtest_final = the.BFtest[[3]][1]
+the.BFtest
+```
+
+
+```{r include = FALSE}
+#SW Test Outlier ONLY
+ei.new.o = new.modell$residuals
+the.SWtest = shapiro.test(ei.new.o)
+the.SWtest_out = the.SWtest$p.value
+the.SWtest
+
+#BF Test Outlier ONLY
+the.BFtest = leveneTest(time ~ poison*treat, data = neww.data, center = median)
+# use "interaction" model because of nature of Brown test testing for equal variance across cells, does not mean we proceed with interactions model
+the.BFtest_out = the.BFtest[[3]][1]
+the.BFtest
+```
+\bigskip
+\centerline{\textbf{Table 7. Remedial Procedures Test Results}}
+
+| Test | Original | Outlier Removal | Transformed | Outlier & Transf. |
+|:----------|:-------------:|:------------------------:|:---------------------:|:-----------------------------:|
+| **Shapiro** | `r the.SWtest_og` | `r the.SWtest_out` | `r the.SWtest_trans` | `r the.SWtest_final` |
+| **Brown** | `r the.BFtest_og` | `r the.BFtest_out` | `r the.BFtest_trans` | `r the.BFtest_final` |
+
+We consider the candidate datasets and models: the original data, outlier removal alone, Box-Cox Shapiro Optimization transformation alone, and a combined approach of transformation with outlier removal. Upon comparison of the p-values for the Shapiro-Wilk and Brown-Forsythe tests for these candidates, we notice that two of the three remedial actions (Transformation, and Transformation & Outlier Removal) effectively correct the assumption violations entirely, as all p-values exceed the $\alpha=$ $0.05$ significance level.
+
+To begin with, we immediately dismiss the outlier-removal-only approach. Not only does removing observation 20 result in a loss of information, but as Table 6. above confirms, this step alone is insufficient to satisfy the assumptions for normality and constant variance; since it fails to fix the underlying statistical issues, it is not a viable solution and will not be further considered.
+
+This leaves a choice between the Box-Cox Shapiro Optimization transformation alone and the transformation combined with outlier removal. While both approaches successfully restore the model’s assumptions—satisfying both Shapiro-Wilk and Brown-Forsythe tests at our $\alpha = 0.05$ —we decide to proceed with the transformation alone. Our reasoning is based on the preservation of information and model robustness. Transformation alone allows us to retain our full sample size ($n_t = 48$), whereas additionally removing observation 20 results in a $2.08\%$ loss of data. We use our best judgement to deem this unnecessary given that the transformation alone is sufficient to meet all ANOVA assumptions.
+
+To that end, we actively acknowledge that any transformation results in a slight loss of direct interpretability due to the transformed response. We openly accept this limitation and consider this the most efficient trade-off to ensure statistical validity while preserving the integrity of the original dataset, by maintaining the full original sample size ($n_t = 48$). Consequently, we move forward utilizing the Box-Cox Shapiro Optimization transformed response as our final additive model and subsequent pairwise & contrast confidence intervals are build on this basis below.
+
+# IV. Analysis & V. Interpretation
+
+We preface our analytical observations by acknowledging that since the interaction between Poison and Treatment Type was non-significant while both main effects proved to be, we focus our analysis on confidence intervals exclusively pertaining to marginal means. This approach allows us to isolate the specific levels imposing the significance of each main effect.
+
+Based on our initial visual summaries (II. Summary), we identified Treatment A to stand out in terms of pronounced right-skewness and consistently lower survival times regardless of Poison Types, so we suspect it is a possible main culprit for the statistical significance we detect in Diagnostics(III). We strategically construct six $95\%$ simultaneous confidence intervals utilizing the Bonferroni multiplier: four pairwise comparisons (prioritizing Treatment A) and two non-pairwise contrasts for Poison Types, all of which focus on detecting marginal average differences. We choose Bonferroni because we want to maintain that family-wise confidence level at $95\%$, and since we are dealing with a mixture of pairwise and non-pairwise contrast intervals (6 total), this method is the most appropriate for maintaining a controlled family-wise error rate.
+
+To ensure the validity of these inferences, all calculations utilize the Box-Cox transformed Survival Time. As established in our Diagnostics, this transformation is necessary to stabilize the variance and correct the normality violation-thereby satisfying the fundamental ANOVA assumptions of normality and homogeneity. While we acknowledge that interpreting results on a transformed scale complicates direct and intuitive interpretation, it provides an accurate statistical basis required to make reliable inferences about the population (since assumptions are now met).
+
+```{r include = FALSE}
+alpha <- 0.05
+find.mult <- function(alpha, a, b, dfSSE, g, group) {
+  stopifnot(is.numeric(alpha), is.numeric(a), is.numeric(b),
+            is.numeric(dfSSE), is.numeric(g))
+  stopifnot(dfSSE > 0, g > 0)
+
+  if (group == "A") {
+    Tuk <- round(qtukey(1-alpha, a, dfSSE)/sqrt(2), 3)
+    Bon <- round(qt(1-alpha/(2*g), dfSSE), 3)
+    Sch <- round(sqrt((a-1)*qf(1-alpha, a-1, dfSSE)), 3)
+  } else if (group == "B") {
+    Tuk <- round(qtukey(1-alpha, b, dfSSE)/sqrt(2), 3)
+    Bon <- round(qt(1-alpha/(2*g), dfSSE), 3)
+    Sch <- round(sqrt((b-1)*qf(1-alpha, b-1, dfSSE)), 3)
+  } else if (group == "AB") {
+    Tuk <- round(qtukey(1-alpha, a*b, dfSSE)/sqrt(2), 3)
+    Bon <- round(qt(1-alpha/(2*g), dfSSE), 3)
+    Sch <- round(sqrt((a*b-1)*qf(1-alpha, a*b-1, dfSSE)), 3)
+  } else {
+    stop("group must be 'A', 'B', or 'AB'")
+  }
+
+  out <- c(Bon, Tuk, Sch)
+  names(out) <- c("Bonferroni", "Tukey", "Scheffe")
+  out
+}
+
+# get dfE from final additive model
+t.model <- aov(YT ~ poison + treat, data = t.data)
+nt <- nrow(t.data)
+a  <- nlevels(factor(t.data$poison))  # 3
+b  <- nlevels(factor(t.data$treat))   # 4
+dfE <- nt - a - b + 1  # error df
+
+g_total <- 6 
+
+# Use g=6 for BOTH Poison and Treatment to keep the 95% family-wise rate
+
+mult_A_g6 <- find.mult(alpha, a, b, dfE, g_total, "A")
+mult_B_g6 <- find.mult(alpha, a, b, dfE, g_total, "B")
+
+
+```
+
+
+```{r include= FALSE}
+find.mult = function(alpha,a,b,dfSSE,g,group){
+if(group == "A"){
+Tuk = round(qtukey(1-alpha,a,dfSSE)/sqrt(2),3)
+Bon = round(qt(1-alpha/(2*g), dfSSE ) ,3)
+Sch = round(sqrt((a-1)*qf(1-alpha, a-1, dfSSE)),3)
+}else if(group == "B"){
+Tuk = round(qtukey(1-alpha,b,dfSSE)/sqrt(2),3)
+Bon = round(qt(1-alpha/(2*g), dfSSE ) ,3)
+Sch = round(sqrt((b-1)*qf(1-alpha, b-1, dfSSE)),3)
+}else if(group == "AB"){
+Tuk = round(qtukey(1-alpha,a*b,dfSSE)/sqrt(2),3)
+Bon = round(qt(1-alpha/(2*g), dfSSE ) ,3)
+Sch = round(sqrt((a*b-1)*qf(1-alpha, a*b-1, dfSSE)),3)
+}
+results = c(Bon, Tuk, Sch)
+names(results) = c("Bonferroni","Tukey","Scheffe")
+return(results)
+}
+
+t.model <- aov(YT ~ poison + treat, data = t.data)
+
+nt = nrow(t.data)
+a = length(unique(t.data$poison))   # 3
+b = length(unique(t.data$treat))    # 4
+the.data <- t.data
+
+SSE = sum(t.model$residuals^2)
+dfSSE = nt - a - b + 1
+MSE = SSE/dfSSE
+
+find.means = function(the.data,fun.name = mean){
+a = length(unique(the.data[,2]))
+b = length(unique(the.data[,3]))
+means.A = by(the.data[,1], the.data[,2], fun.name)
+means.B = by(the.data[,1], the.data[,3], fun.name)
+means.AB = by(the.data[,1], list(the.data[,2],the.data[,3]), fun.name)
+MAB = matrix(means.AB, nrow = b, ncol = a, byrow = TRUE)
+colnames(MAB) = names(means.A)
+rownames(MAB) = names(means.B)
+MA = as.numeric(means.A)
+names(MA) = names(means.A)
+MB = as.numeric(means.B)
+names(MB) = names(means.B)
+MAB = t(MAB)
+results = list(A = MA, B = MB, AB = MAB)
+return(results)
+}
+
+scary.CI = function(the.data,MSE,equal.weights = TRUE,multiplier,group,cs){
+if(sum(cs) != 0 & sum(cs != 0) != 1){
+return("Error - you did not input a valid contrast")
+}else{
+the.means = find.means(the.data)
+the.ns = find.means(the.data,length)
+nt = nrow(the.data)
+a = length(unique(the.data[,2]))
+b = length(unique(the.data[,3]))
+
+if(group == "A"){
+if(equal.weights == TRUE){
+a.means = rowMeans(the.means$AB)
+est = sum(a.means * cs)
+mul = rowSums(1/the.ns$AB)
+SE = sqrt(MSE/b^2 * sum(cs^2 * mul))
+N = names(a.means)[cs != 0]
+CS = paste("(", cs[cs != 0], ")", sep = "")
+fancy = paste(paste(CS, N, sep = ""), collapse = "+")
+names(est) = fancy
+} else{
+a.means = the.means$A
+est = sum(a.means * cs)
+SE = sqrt(MSE * sum(cs^2 * (1/the.ns$A)))
+N = names(a.means)[cs != 0]
+CS = paste("(", cs[cs != 0], ")", sep = "")
+fancy = paste(paste(CS, N, sep = ""), collapse = "+")
+names(est) = fancy
+}
+}else if(group == "B"){
+if(equal.weights == TRUE){
+b.means = colMeans(the.means$AB)
+est = sum(b.means * cs)
+mul = colSums(1/the.ns$AB)
+SE = sqrt(MSE/a^2 * sum(cs^2 * mul))
+N = names(b.means)[cs != 0]
+CS = paste("(", cs[cs != 0], ")", sep = "")
+fancy = paste(paste(CS, N, sep = ""), collapse = "+")
+names(est) = fancy
+} else{
+b.means = the.means$B
+est = sum(b.means * cs)
+SE = sqrt(MSE * sum(cs^2 * (1/the.ns$B)))
+N = names(b.means)[cs != 0]
+CS = paste("(", cs[cs != 0], ")", sep = "")
+fancy = paste(paste(CS, N, sep = ""), collapse = "+")
+names(est) = fancy
+}
+}else if(group == "AB"){
+est = sum(cs * the.means$AB)
+SE = sqrt(MSE * sum(cs^2/the.ns$AB))
+names(est) = "someAB"
+}
+
+the.CI = est + c(-1,1) * multiplier * SE
+results = c(est, the.CI)
+names(results) = c(names(est), "lower bound", "upper bound")
+return(results)
+}
+}
+
+# One Bonferroni multiplier for all 6 intervals
+Bon = find.mult(alpha = 0.05, a = 3, b = 4, dfSSE = dfSSE, g = 6, group = "B")[1]
+
+# 4 pairwise comparisons for factor B
+B.cs.1 = c(1,-1,0,0)   # A vs B
+B.cs.2 = c(1,0,-1,0)   # A vs C
+B.cs.3 = c(1,0,0,-1)   # A vs D
+B.cs.4 = c(0,1,-1,0)   # B vs C
+
+scary.CI(t.data, MSE, equal.weights = TRUE, Bon, "B", B.cs.1)
+scary.CI(t.data, MSE, equal.weights = TRUE, Bon, "B", B.cs.2)
+scary.CI(t.data, MSE, equal.weights = TRUE, Bon, "B", B.cs.3)
+scary.CI(t.data, MSE, equal.weights = TRUE, Bon, "B", B.cs.4)
+
+# 2 contrasts for factor A, SAME multiplier for g=6
+A.cs.1 = c(-1,1/2,1/2)
+A.cs.2 = c(1/2,1/2,-1)
+
+scary.CI(t.data, MSE, equal.weights = TRUE, Bon, "A", A.cs.1)
+scary.CI(t.data, MSE, equal.weights = TRUE, Bon, "A", A.cs.2)
+```
+We construct the 6 intervals of interest and display them in Table 8. right below:
+
+\begin{table}[h]
+\centering
+\bigskip
+\centerline{\textbf{Table 8. Simultaneous Confidence Interval Results}}
+\bigskip
+\begin{tabular}{lc}
+\toprule
+\textbf{Setup} & \textbf{95\% Interval Bounds} \\ \midrule
+$\mu_{\cdot 1} - \mu_{\cdot 2}$ & $[-1.5632, -0.7702]^{*}$ \\
+$\mu_{\cdot 1} - \mu_{\cdot 3}$ & $[-0.7696, 0.02338]$ \\
+$\mu_{\cdot 1} - \mu_{\cdot 4}$ & $[-1.3108, -0.5178]^{*}$ \\
+$\mu_{\cdot 2} - \mu_{\cdot 3}$ & $[0.3971, 1.1901]^{*}$ \\ \midrule
+$\frac{\mu_{2\cdot} + \mu_{3\cdot}}{2} - \mu_{1\cdot}$ & $[-1.1457, -0.551]^{*}$ \\
+$\frac{\mu_{1\cdot} + \mu_{2\cdot}}{2} - \mu_{3\cdot}$ & $[0.907, 1.502]^{*}$ \\ \bottomrule
+\multicolumn{2}{l}{\small * Indicates statistical significance at the $\alpha = 0.05$ level.}
+\end{tabular}
+\end{table}
+
+
+According to Table 8. above, for Treatment Type, we are family-wise $95\%$ confident that the true average transformed Survival Time for Treatment A is less than that of both Treatment B and Treatment D, regardless of Poison Type. To be more specific, the true average transformed Survival Time for Treatment A is between $0.77$ and $1.56$ (transformed Y units) less than that of Treatment B, and between $0.52$ and $1.31$ (transformed Y units) less than that of Treatment D,in both cases, averaging across all Poison Types. Alternatively, for the interval of Treatment A versus Treatment C, we are family-wise $95\%$ confident that there is no difference in the true average transformed Survival Time regardless of Poison Type. This interval, ($-0.770, 0.023$) includes 0, which means it does not provide evidence of a statistically significant difference between those two marginal treatment averages. In addition, we are family-wise $95\%$ confident that the true average transformed Survival Time for Treatment C is between $0.397$ and $1.190$ (transformed Y units) less than that of Treatment B, averaged across all Poison Types. 
+
+Based on these results, we can conclude that Treatments B and D yield significantly larger average transformed Survival Times compared to Treatment A. While Treatment C does not show a statistically significant difference from Treatment A, it does result in a significantly lower average Survival Time than Treatment B.
+
+Moreover, for the Poison Type, we can also observe meaningful differences from the selected contrasts averaged across all Treatment Types. In reference to Table 8, we are family-wise $95\%$ confident that the true average transformed Survival Time of Poison Type 1 is between $0.551$ and $1.146$ (transformed Y units) larger than that of the mean of Poison Types 2 and 3, regardless of Treatment Type. Additionally, we are family-wise $95\%$ confident that the true average transformed Survival Time of Poison Type 3 is less than that of the mean of Poison Types 1 & 2 by between $0.907$ and $1.502$ (transformed Y units). Since neither of these two intervals include zero, we may assert that the true average transformed Survival Time of the mean of Poison Types 1 & 2 is statistically different than that of Poison 3, and similarly the average of the transformed Survival Time of the mean of Poison Types 2 & 3 is also statistically different than that of Poison 1. The statistical significance of both contrasts demonstrates that Poisons 1 and 3 each produce mean Survival Times that are significantly different from the other Poison Types, regardless of Treatment Type.
+
+# VI. Conclusion
+
+In conclusion, our analysis suggests that both Poison Type and Treatment Type have a statistically significant main effect on Survival Time, with no significant interaction observed between the two. Because the original data proved to violate ANOVA assumptions of constant variance and normality, we proceeded into further analysis with a Box-Cox transformation of the original data via Shapiro-Wilk Optimization. This allowed us to satisfy all statistical requirements without the loss of information that would have resulted from us additionally removing outliers. By proceeding with the transformed data, we were able to construct simultaneous confidence intervals for reliable inference, to determine which marginal averages statistically differed and caused the statistical significance we observed for the main effects. We openly acknowledge a limitation we face pertaining to the interpretation of the response against the transformed scale, but regardless, we focused our efforts on the practical generalization of these findings.
+
+\pagebreak
+
+\centerline{\textbf{\LARGE R Appendix}}
+
+```{r, ref.label=knitr::all_labels(), eval = F, echo = T}
+
+```
+
+
+```{r}
+knitr::knit_exit()
+
+```
